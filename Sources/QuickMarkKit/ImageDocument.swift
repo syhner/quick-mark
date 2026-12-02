@@ -21,6 +21,7 @@ final class ImageDocument: NSDocument {
 
     /// Saves in the format the image came in; pasted images are PNG.
     override func data(ofType typeName: String) throws -> Data {
+        finishTyping()
         guard let data = markup.data(type: typeName) else { throw CocoaError(.fileWriteUnknown) }
         return data
     }
@@ -58,9 +59,15 @@ final class ImageDocument: NSDocument {
     }
 
     @objc func copy(_ sender: Any?) {
+        finishTyping()
         guard let data = markup.data(type: UTType.png.identifier) else { return NSSound.beep() }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setData(data, forType: .png)
+    }
+
+    /// Commits text still being typed, so saving, copying and closing include it.
+    private func finishTyping() {
+        windowControllers.forEach { ($0 as? EditorWindowController)?.canvas.endTyping() }
     }
 
     /// Closing copies the marked-up image, so it's ready to paste.

@@ -4,8 +4,9 @@
 //
 // State machines under test:
 //   App windows   welcome / editors / quit, via launch, open, paste, drop, close, reopen
-//   Tool          box / fill / line / arrow / pen per window, via B F L A P keys, toolbar picker, Tools menu
+//   Tool          box / fill / line / arrow / text / pen per window, via B F L A T P keys, toolbar picker, Tools menu
 //   Gesture       idle / drawing per window, via mouse down, drag, up
+//   Typing        idle / typing per window, via click, keys, Return, Escape, click away, tool switch, save, copy, close
 //   Undo          the shapes stack, via draw, Cmd+Z, Cmd+Shift+Z
 //   Document      untitled / file-backed, saved / closed, via save, close (copies), copy
 //   Drop target   idle / targeted, via drag enter, exit, drop
@@ -62,7 +63,8 @@ func wait(_ timeout: TimeInterval = 2, until condition: () -> Bool) -> Bool {
     return condition()
 }
 
-let keyCodes: [String: UInt16] = ["a": 0, "b": 11, "f": 3, "l": 37, "p": 35, "z": 6, "s": 1, "c": 8, "v": 9, "w": 13]
+let keyCodes: [String: UInt16] = ["a": 0, "b": 11, "f": 3, "l": 37, "t": 17, "p": 35, "h": 4, "i": 34,
+                                  "z": 6, "s": 1, "c": 8, "v": 9, "w": 13, "\r": 36, "\u{1b}": 53]
 
 func keyEvents(_ chars: String, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow) -> [NSEvent] {
     let chars = flags.contains(.shift) ? chars.uppercased() : chars  // As real Shift presses report.
@@ -649,6 +651,96 @@ func testGesture() {
     closeAllDocuments()
 }
 
+// MARK: - Typing
+
+func testTyping() {
+    let e = openEditor()
+    let a = CGPoint(x: 100, y: 300), b = CGPoint(x: 500, y: 100)
+    func click(_ p: CGPoint) { e.drag([p]) }
+    func type(_ text: String) { text.forEach { e.key(String($0)) } }
+    func typed() -> String? { e.canvas.typing?.view.string }
+    func committed() -> String? {
+        if case .text(_, let string)? = e.shapes.last { string } else { nil }
+    }
+
+    section("Typing: click → typing, keys type instead of switching tools")
+    clickPicker(e, .text)
+    click(a)
+    check(e.canvas.typing != nil && e.window.firstResponder === e.canvas.typing?.view, "click starts typing")
+    type("bit")
+    check(typed() == "bit", "keys type, got \(String(describing: typed()))")
+    check(e.canvas.tool == .text, "tool keys don't switch tools while typing")
+    check(e.shapes.isEmpty, "nothing committed while typing")
+
+    section("Typing: Cmd+Z undoes typing, not shapes")
+    e.document.setShapes([.box(CGRect(x: 10, y: 10, width: 50, height: 50))])
+    e.key("z", .command)
+    check(e.shapes.count == 1, "the box stays, got \(e.shapes)")
+    e.document.setShapes([])
+
+    section("Typing: Return commits")
+    clickPicker(e, .text)
+    click(a)
+    type("hi")
+    e.key("\r")
+    check(e.canvas.typing == nil && e.window.firstResponder === e.canvas, "Return ends typing")
+    check(e.shapes.count == 1 && committed() == "hi", "Return commits the text, got \(e.shapes)")
+    if case .text(let origin, _)? = e.shapes.last {
+        check(abs(origin.x - a.x) < 1 && origin.y > a.y, "text starts at the click, centred on it, got \(origin)")
+    }
+    let png = e.document.markup.data(type: "public.png")!
+    check((90...140).contains { x in (280...320).contains { y in isRed(pixel(png, x, y)) } }, "text draws in red at the click")
+    e.key("t")
+    check(e.canvas.tool == .text, "tool keys work again after typing")
+    e.document.setShapes([])
+
+    section("Typing: Option+Return starts a new line")
+    click(a); type("hi"); e.key("\r", .option); type("hi"); e.key("\r")
+    check(committed() == "hi\nhi", "two lines, got \(e.shapes)")
+    e.document.setShapes([])
+
+    section("Typing: Escape commits; empty text draws nothing")
+    click(a); type("hi"); e.key("\u{1b}")
+    check(e.canvas.typing == nil && committed() == "hi", "Escape commits, got \(e.shapes)")
+    e.document.setShapes([])
+    click(a); e.key("\r")
+    check(e.canvas.typing == nil && e.shapes.isEmpty, "Return with nothing typed draws nothing")
+
+    section("Typing: clicking away commits without starting new text")
+    click(a); type("hi")
+    click(b)
+    check(e.canvas.typing == nil && committed() == "hi", "click away commits, got \(e.shapes)")
+    e.document.setShapes([])
+
+    section("Typing: switching tool commits")
+    click(a); type("hi")
+    clickPicker(e, .box)
+    check(e.canvas.typing == nil && committed() == "hi" && consistent(e, .box), "picker commits and switches")
+    e.document.setShapes([])
+
+    section("Typing: the text stays pinned to its pixels when the window resizes")
+    clickPicker(e, .text)
+    click(a); type("hi")
+    for width in [500.0, 700] {
+        e.window.setContentSize(CGSize(width: width, height: 500))
+        e.window.layoutIfNeeded()
+        let view = e.canvas.typing!.view
+        let topLeft = e.canvas.typing!.origin.applying(e.canvas.imageToView)
+        check(abs(view.frame.minX - topLeft.x) < 1 && abs(view.frame.maxY - topLeft.y) < 1,
+              "pinned at \(width)pt wide, got \(view.frame) for \(topLeft)")
+    }
+
+    section("Typing: saving and closing include text still being typed")
+    e.key("s", .command)
+    check(e.canvas.typing == nil && committed() == "hi", "Cmd+S commits, got \(e.shapes)")
+    click(b); type("bit")
+    e.key("w", .command)
+    check(wait { documents().isEmpty }, "closed")
+    check(NSPasteboard.general.data(forType: .png).map { data in
+        (490...560).contains { x in (80...110).contains { y in isRed(pixel(data, x, y)) } }
+    } ?? false, "closing copies the image with the text being typed")
+}
+
 // MARK: - Undo
 
 /// AppKit closes an undo group after each event it dispatches. So here, unlike elsewhere, each
@@ -843,6 +935,7 @@ step(testAppWindows)
 step(testInput)
 step(testTool)
 step(testGesture)
+step(testTyping)
 testUndo()
 step(testDocument)
 step(testEncoding)

@@ -2,7 +2,7 @@ import AppKit
 import ImageIO
 
 enum Tool: Int, CaseIterable {
-    case box, fill, line, arrow, pen
+    case box, fill, line, arrow, text, pen
 
     /// Menu and tooltip title, key equivalent and SF Symbol.
     private var info: (title: String, key: String, symbol: String) {
@@ -11,6 +11,7 @@ enum Tool: Int, CaseIterable {
         case .fill: ("Filled Box", "f", "rectangle.fill")
         case .line: ("Line", "l", "line.diagonal")
         case .arrow: ("Arrow", "a", "arrow.up.right")
+        case .text: ("Text", "t", "textformat")
         case .pen: ("Pen", "p", "scribble")
         }
     }
@@ -25,6 +26,8 @@ enum Shape: Equatable {
     case fill(CGRect)
     case line(CGPoint, CGPoint)
     case arrow(CGPoint, CGPoint)
+    /// Top-left corner, then the text. Lines are separated by newlines.
+    case text(CGPoint, String)
     case pen([CGPoint])
 }
 
@@ -39,6 +42,12 @@ struct Markup {
 
     private static let red = CGColor(srgbRed: 1, green: 0.2, blue: 0.2, alpha: 1)
     private static let black = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+
+    /// Text attributes at `scale` pixels per point. The editor types with these too, so typed
+    /// text looks the same once committed.
+    static func textAttributes(scale: CGFloat) -> [NSAttributedString.Key: Any] {
+        [.font: NSFont.boldSystemFont(ofSize: 20 * scale), .foregroundColor: NSColor(cgColor: red)!]
+    }
 
     /// Single drawing routine, used both on screen and for export.
     func draw(in ctx: CGContext, extra: Shape? = nil) {
@@ -68,6 +77,16 @@ struct Markup {
                 ctx.addLines(between: [start, end])
                 ctx.addLines(between: [wing(-.pi / 6), end, wing(.pi / 6)])
                 ctx.strokePath()
+            case .text(let origin, let string):
+                // Lines are laid out as the editor's text view lays them out: baseline one ascender down.
+                let attributes = Self.textAttributes(scale: scale)
+                let font = attributes[.font] as! NSFont
+                let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+                ctx.textMatrix = .identity
+                for (i, line) in string.components(separatedBy: "\n").enumerated() {
+                    ctx.textPosition = CGPoint(x: origin.x, y: origin.y - font.ascender - CGFloat(i) * lineHeight)
+                    CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: line, attributes: attributes)), ctx)
+                }
             case .pen(let points):
                 ctx.setStrokeColor(Self.red)
                 ctx.addLines(between: points.count == 1 ? points + points : points)
