@@ -59,12 +59,12 @@ Open an image with Finder's Open With, by dragging it onto the Dock icon or the 
 
 | Key | Action |
 |---|---|
-| B | Box |
 | F | Filled box |
-| L | Line (hold Shift to keep it horizontal or vertical) |
+| B | Box |
 | A | Arrow (hold Shift to keep it horizontal or vertical) |
-| T | Text (click and type; Return, Escape or clicking away finishes it, Option+Return starts a new line) |
+| L | Line (hold Shift to keep it horizontal or vertical) |
 | P | Pen |
+| T | Text (click and type; Return, Escape or clicking away finishes it, Option+Return starts a new line) |
 | Cmd+Z / Cmd+Shift+Z | Undo / redo |
 | Cmd+S | Overwrite the original (pasted images ask where to save) |
 | Cmd+Shift+S | Save as a new file |

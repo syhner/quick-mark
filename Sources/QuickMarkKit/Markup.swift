@@ -2,17 +2,17 @@ import AppKit
 import ImageIO
 
 enum Tool: Int, CaseIterable {
-    case box, fill, line, arrow, text, pen
+    case fill, box, arrow, line, pen, text
 
     /// Menu and tooltip title, key equivalent and SF Symbol.
     private var info: (title: String, key: String, symbol: String) {
         switch self {
-        case .box: ("Box", "b", "rectangle")
         case .fill: ("Filled Box", "f", "rectangle.fill")
-        case .line: ("Line", "l", "line.diagonal")
+        case .box: ("Box", "b", "rectangle")
         case .arrow: ("Arrow", "a", "arrow.up.right")
-        case .text: ("Text", "t", "textformat")
+        case .line: ("Line", "l", "line.diagonal")
         case .pen: ("Pen", "p", "scribble")
+        case .text: ("Text", "t", "textformat")
         }
     }
 

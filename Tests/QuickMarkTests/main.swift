@@ -4,7 +4,7 @@
 //
 // State machines under test:
 //   App windows   welcome / editors / quit, via launch, open, paste, drop, close, reopen
-//   Tool          box / fill / line / arrow / text / pen per window, via B F L A T P keys, toolbar picker, Tools menu
+//   Tool          fill / box / arrow / line / pen / text per window, via F B A L P T keys, toolbar picker, Tools menu
 //   Gesture       idle / drawing per window, via mouse down, drag, up
 //   Typing        idle / typing per window, via click, keys, Return, Escape, click away, tool switch, save, copy, close
 //   Undo          the shapes stack, via draw, Cmd+Z, Cmd+Shift+Z
