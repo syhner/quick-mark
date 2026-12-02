@@ -7,13 +7,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     init(document: ImageDocument) {
         canvas = CanvasView(document: document)
 
-        // Open at the image's point size, shrunk to fit the screen. Below 360pt wide the
+        // Open at the image's point size, shrunk to fit the screen. Below about 385pt wide the
         // toolbar pushes the tool picker into its overflow menu, so small images get letterboxed.
         let markup = document.markup!
         let size = CGSize(width: markup.size.width / markup.scale, height: markup.size.height / markup.scale)
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
         let fit = min(1, screen.width * 0.9 / size.width, (screen.height * 0.9 - 60) / size.height)
-        let minSize = CGSize(width: 360, height: 200)
+        let minSize = CGSize(width: 400, height: 200)
         let contentSize = CGSize(width: max(minSize.width, size.width * fit), height: max(minSize.height, size.height * fit))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: contentSize),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -81,7 +81,8 @@ final class CanvasView: NSView {
     private unowned let document: ImageDocument
     var tool = Tool.box
     /// Nil when idle. Set on mouse down; the tool stays fixed until mouse up.
-    private var gesture: (tool: Tool, start: CGPoint)?
+    /// The pointer is where the mouse last was, unsnapped.
+    private var gesture: (tool: Tool, start: CGPoint, pointer: CGPoint)?
     /// The shape being drawn, shown but not yet committed.
     private(set) var drawing: Shape?
 
@@ -119,24 +120,40 @@ final class CanvasView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let start = imagePoint(event)
-        gesture = (tool, start)
+        gesture = (tool, start, start)
         drawing = tool == .pen ? .pen([start]) : nil
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let (tool, start) = gesture else { return }
+        guard let (tool, start, _) = gesture else { return }
         let point = imagePoint(event)
+        gesture!.pointer = point
         let rect = CGRect(x: start.x, y: start.y, width: point.x - start.x, height: point.y - start.y).standardized
         switch tool {
         case .box: drawing = .box(rect)
         case .fill: drawing = .fill(rect)
+        case .line: drawing = .line(start, Self.lineEnd(start, point, snap: event.modifierFlags.contains(.shift)))
         case .pen: if case .pen(let points) = drawing { drawing = .pen(points + [point]) }
         }
         needsDisplay = true
     }
 
-    /// Commits the shape. A box or filled box clicked without dragging draws nothing.
+    /// Pressing or releasing Shift mid-line re-snaps it without waiting for the mouse to move.
+    override func flagsChanged(with event: NSEvent) {
+        guard case .line(let start, _) = drawing, let pointer = gesture?.pointer else { return super.flagsChanged(with: event) }
+        drawing = .line(start, Self.lineEnd(start, pointer, snap: event.modifierFlags.contains(.shift)))
+        needsDisplay = true
+    }
+
+    /// With Shift, a line snaps to horizontal or vertical, whichever is nearer.
+    private static func lineEnd(_ start: CGPoint, _ point: CGPoint, snap: Bool) -> CGPoint {
+        guard snap else { return point }
+        return abs(point.x - start.x) >= abs(point.y - start.y)
+            ? CGPoint(x: point.x, y: start.y) : CGPoint(x: start.x, y: point.y)
+    }
+
+    /// Commits the shape. A box, filled box or line clicked without dragging draws nothing.
     override func mouseUp(with event: NSEvent) {
         let shape = drawing
         gesture = nil

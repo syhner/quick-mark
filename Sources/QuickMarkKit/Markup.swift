@@ -2,13 +2,14 @@ import AppKit
 import ImageIO
 
 enum Tool: Int, CaseIterable {
-    case box, fill, pen
+    case box, fill, line, pen
 
     /// Menu and tooltip title, key equivalent and SF Symbol.
     private var info: (title: String, key: String, symbol: String) {
         switch self {
         case .box: ("Box", "b", "rectangle")
         case .fill: ("Filled Box", "f", "rectangle.fill")
+        case .line: ("Line", "l", "line.diagonal")
         case .pen: ("Pen", "p", "scribble")
         }
     }
@@ -21,6 +22,7 @@ enum Tool: Int, CaseIterable {
 enum Shape: Equatable {
     case box(CGRect)
     case fill(CGRect)
+    case line(CGPoint, CGPoint)
     case pen([CGPoint])
 }
 
@@ -50,6 +52,10 @@ struct Markup {
             case .fill(let rect):
                 ctx.setFillColor(Self.black)
                 ctx.fill(rect)
+            case .line(let start, let end):
+                ctx.setStrokeColor(Self.red)
+                ctx.addLines(between: [start, end])
+                ctx.strokePath()
             case .pen(let points):
                 ctx.setStrokeColor(Self.red)
                 ctx.addLines(between: points.count == 1 ? points + points : points)

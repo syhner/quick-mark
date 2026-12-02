@@ -4,7 +4,7 @@
 //
 // State machines under test:
 //   App windows   welcome / editors / quit, via launch, open, paste, drop, close, reopen
-//   Tool          box / fill / pen per window, via B F P keys, toolbar picker, Tools menu
+//   Tool          box / fill / line / pen per window, via B F L P keys, toolbar picker, Tools menu
 //   Gesture       idle / drawing per window, via mouse down, drag, up
 //   Undo          the shapes stack, via draw, Cmd+Z, Cmd+Shift+Z
 //   Document      untitled / file-backed, saved / closed, via save, close (copies), copy
@@ -62,7 +62,7 @@ func wait(_ timeout: TimeInterval = 2, until condition: () -> Bool) -> Bool {
     return condition()
 }
 
-let keyCodes: [String: UInt16] = ["b": 11, "f": 3, "p": 35, "z": 6, "s": 1, "c": 8, "v": 9, "w": 13]
+let keyCodes: [String: UInt16] = ["b": 11, "f": 3, "l": 37, "p": 35, "z": 6, "s": 1, "c": 8, "v": 9, "w": 13]
 
 func keyEvents(_ chars: String, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow) -> [NSEvent] {
     let chars = flags.contains(.shift) ? chars.uppercased() : chars  // As real Shift presses report.
@@ -81,16 +81,17 @@ func press(_ chars: String, _ flags: NSEvent.ModifierFlags = [], in window: NSWi
     pump()
 }
 
-func mouseEvent(_ type: NSEvent.EventType, _ point: CGPoint, in window: NSWindow) -> NSEvent {
+func mouseEvent(_ type: NSEvent.EventType, _ point: CGPoint, _ flags: NSEvent.ModifierFlags = [],
+                in window: NSWindow) -> NSEvent {
     NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [],
+        with: type, location: point, modifierFlags: flags,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
 }
 
-func mouse(_ type: NSEvent.EventType, _ point: CGPoint, in window: NSWindow) {
+func mouse(_ type: NSEvent.EventType, _ point: CGPoint, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow) {
     app.focused = window
-    let event = mouseEvent(type, point, in: window)
+    let event = mouseEvent(type, point, flags, in: window)
     // Delivered to the view under the pointer, as AppKit's hit-testing would. Going through
     // NSWindow.sendEvent can block on mouse down, waiting for a follow-up event we haven't posted.
     let view = window.contentView!.hitTest(window.contentView!.convert(point, from: nil))!
@@ -489,6 +490,11 @@ func testTool() {
     e.key("F", .capsLock)
     check(consistent(e, .fill), "Caps Lock + F → fill")
 
+    section("Tool: the picker shows at the narrowest window, not in the toolbar's overflow menu")
+    e.window.setContentSize(e.window.contentMinSize)
+    e.window.layoutIfNeeded()
+    check(e.controller.picker?.window === e.window, "picker is in the toolbar at \(e.window.contentMinSize.width)pt")
+
     section("Tool: each window has its own tool")
     let other = openEditor("other.png")
     clickPicker(e, .box)
@@ -516,6 +522,8 @@ func testGesture() {
     check(e.shapes.isEmpty, "box click draws nothing")
     clickPicker(e, .fill); e.drag([a])
     check(e.shapes.isEmpty, "filled box click draws nothing")
+    clickPicker(e, .line); e.drag([a])
+    check(e.shapes.isEmpty, "line click draws nothing")
     clickPicker(e, .pen); e.drag([a])
     check(e.shapes.count == 1, "pen click draws a dot")
     if case .pen(let points) = e.shapes.last { check(points.count == 1, "dot has one point") }
@@ -540,6 +548,46 @@ func testGesture() {
         check(approx(rect(of: e.shapes.first) ?? .null, ab), "\(tool): dragging backwards gives the same rect")
         e.document.setShapes([])
     }
+    clickPicker(e, .line)
+    mouse(.leftMouseDown, e.point(a), in: e.window)
+    mouse(.leftMouseDragged, e.point(CGPoint(x: 400, y: 120)), in: e.window)
+    mouse(.leftMouseDragged, e.point(b), in: e.window)
+    if case .line(let start, let end) = e.canvas.drawing {
+        check(hypot(start.x - a.x, start.y - a.y) < 1 && hypot(end.x - b.x, end.y - b.y) < 1, "line previews from start to the pointer")
+    } else { check(false, "line drag previews a line, got \(String(describing: e.canvas.drawing))") }
+    mouse(.leftMouseUp, e.point(b), in: e.window)
+    if case .line(let start, let end) = e.shapes.first, e.shapes.count == 1 {
+        check(hypot(start.x - a.x, start.y - a.y) < 1 && hypot(end.x - b.x, end.y - b.y) < 1, "line commits from start to the last point")
+    } else { check(false, "line drag commits one line, got \(e.shapes)") }
+    e.document.setShapes([])
+
+    section("Gesture: Shift snaps a line to horizontal or vertical, whichever is nearer")
+    func lineEnd(_ shape: Shape?) -> CGPoint? {
+        if case .line(let start, let end) = shape, hypot(start.x - a.x, start.y - a.y) < 1 { end } else { nil }
+    }
+    func near(_ p: CGPoint?, _ q: CGPoint) -> Bool { p.map { hypot($0.x - q.x, $0.y - q.y) < 1 } ?? false }
+    let mostlyAcross = CGPoint(x: 300, y: 150), mostlyUp = CGPoint(x: 150, y: 300)
+    mouse(.leftMouseDown, e.point(a), in: e.window)
+    mouse(.leftMouseDragged, e.point(mostlyAcross), .shift, in: e.window)
+    check(near(lineEnd(e.canvas.drawing), CGPoint(x: 300, y: 100)), "mostly across → horizontal, got \(String(describing: e.canvas.drawing))")
+    mouse(.leftMouseDragged, e.point(mostlyUp), .shift, in: e.window)
+    check(near(lineEnd(e.canvas.drawing), CGPoint(x: 100, y: 300)), "mostly up → vertical, got \(String(describing: e.canvas.drawing))")
+    func flags(_ flags: NSEvent.ModifierFlags) {
+        e.canvas.flagsChanged(with: NSEvent.keyEvent(
+            with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: 0,
+            windowNumber: e.window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+            isARepeat: false, keyCode: 56)!)
+    }
+    flags([])
+    check(near(lineEnd(e.canvas.drawing), mostlyUp), "releasing Shift unsnaps without moving the mouse")
+    flags(.shift)
+    check(near(lineEnd(e.canvas.drawing), CGPoint(x: 100, y: 300)), "pressing Shift snaps without moving the mouse")
+    mouse(.leftMouseUp, e.point(mostlyUp), .shift, in: e.window)
+    check(e.shapes.count == 1 && near(lineEnd(e.shapes.first), CGPoint(x: 100, y: 300)), "commits the snapped line, got \(e.shapes)")
+    e.document.setShapes([])
+    flags([])
+    check(e.canvas.drawing == nil, "Shift with no drag draws nothing")
+
     clickPicker(e, .pen)
     e.drag([a, b, CGPoint(x: 400, y: 120)])
     if case .pen(let points) = e.shapes.first {
