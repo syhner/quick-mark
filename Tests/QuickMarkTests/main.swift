@@ -4,7 +4,7 @@
 //
 // State machines under test:
 //   App windows   welcome / editors / quit, via launch, open, paste, drop, close, reopen
-//   Tool          box / fill / line / pen per window, via B F L P keys, toolbar picker, Tools menu
+//   Tool          box / fill / line / arrow / pen per window, via B F L A P keys, toolbar picker, Tools menu
 //   Gesture       idle / drawing per window, via mouse down, drag, up
 //   Undo          the shapes stack, via draw, Cmd+Z, Cmd+Shift+Z
 //   Document      untitled / file-backed, saved / closed, via save, close (copies), copy
@@ -62,7 +62,7 @@ func wait(_ timeout: TimeInterval = 2, until condition: () -> Bool) -> Bool {
     return condition()
 }
 
-let keyCodes: [String: UInt16] = ["b": 11, "f": 3, "l": 37, "p": 35, "z": 6, "s": 1, "c": 8, "v": 9, "w": 13]
+let keyCodes: [String: UInt16] = ["a": 0, "b": 11, "f": 3, "l": 37, "p": 35, "z": 6, "s": 1, "c": 8, "v": 9, "w": 13]
 
 func keyEvents(_ chars: String, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow) -> [NSEvent] {
     let chars = flags.contains(.shift) ? chars.uppercased() : chars  // As real Shift presses report.
@@ -156,9 +156,9 @@ func imageData(width: Int = 800, height: Int = 600, dpi: Double? = 72,
     return data as Data
 }
 
-func imageFile(_ name: String, dpi: Double? = 72, type: String = "public.png") -> URL {
+func imageFile(_ name: String, width: Int = 800, height: Int = 600, dpi: Double? = 72, type: String = "public.png") -> URL {
     let url = tmp.appendingPathComponent(name)
-    try! imageData(dpi: dpi, type: type).write(to: url)
+    try! imageData(width: width, height: height, dpi: dpi, type: type).write(to: url)
     return url
 }
 
@@ -524,6 +524,8 @@ func testGesture() {
     check(e.shapes.isEmpty, "filled box click draws nothing")
     clickPicker(e, .line); e.drag([a])
     check(e.shapes.isEmpty, "line click draws nothing")
+    clickPicker(e, .arrow); e.drag([a])
+    check(e.shapes.isEmpty, "arrow click draws nothing")
     clickPicker(e, .pen); e.drag([a])
     check(e.shapes.count == 1, "pen click draws a dot")
     if case .pen(let points) = e.shapes.last { check(points.count == 1, "dot has one point") }
@@ -548,45 +550,55 @@ func testGesture() {
         check(approx(rect(of: e.shapes.first) ?? .null, ab), "\(tool): dragging backwards gives the same rect")
         e.document.setShapes([])
     }
-    clickPicker(e, .line)
-    mouse(.leftMouseDown, e.point(a), in: e.window)
-    mouse(.leftMouseDragged, e.point(CGPoint(x: 400, y: 120)), in: e.window)
-    mouse(.leftMouseDragged, e.point(b), in: e.window)
-    if case .line(let start, let end) = e.canvas.drawing {
-        check(hypot(start.x - a.x, start.y - a.y) < 1 && hypot(end.x - b.x, end.y - b.y) < 1, "line previews from start to the pointer")
-    } else { check(false, "line drag previews a line, got \(String(describing: e.canvas.drawing))") }
-    mouse(.leftMouseUp, e.point(b), in: e.window)
-    if case .line(let start, let end) = e.shapes.first, e.shapes.count == 1 {
-        check(hypot(start.x - a.x, start.y - a.y) < 1 && hypot(end.x - b.x, end.y - b.y) < 1, "line commits from start to the last point")
-    } else { check(false, "line drag commits one line, got \(e.shapes)") }
-    e.document.setShapes([])
-
-    section("Gesture: Shift snaps a line to horizontal or vertical, whichever is nearer")
-    func lineEnd(_ shape: Shape?) -> CGPoint? {
-        if case .line(let start, let end) = shape, hypot(start.x - a.x, start.y - a.y) < 1 { end } else { nil }
+    /// The end of a line or arrow (whichever `tool` draws) that starts at a.
+    func end(_ tool: Tool, _ shape: Shape?) -> CGPoint? {
+        switch (tool, shape) {
+        case (.line, .line(let start, let end)?), (.arrow, .arrow(let start, let end)?):
+            hypot(start.x - a.x, start.y - a.y) < 1 ? end : nil
+        default: nil
+        }
     }
     func near(_ p: CGPoint?, _ q: CGPoint) -> Bool { p.map { hypot($0.x - q.x, $0.y - q.y) < 1 } ?? false }
-    let mostlyAcross = CGPoint(x: 300, y: 150), mostlyUp = CGPoint(x: 150, y: 300)
-    mouse(.leftMouseDown, e.point(a), in: e.window)
-    mouse(.leftMouseDragged, e.point(mostlyAcross), .shift, in: e.window)
-    check(near(lineEnd(e.canvas.drawing), CGPoint(x: 300, y: 100)), "mostly across → horizontal, got \(String(describing: e.canvas.drawing))")
-    mouse(.leftMouseDragged, e.point(mostlyUp), .shift, in: e.window)
-    check(near(lineEnd(e.canvas.drawing), CGPoint(x: 100, y: 300)), "mostly up → vertical, got \(String(describing: e.canvas.drawing))")
     func flags(_ flags: NSEvent.ModifierFlags) {
         e.canvas.flagsChanged(with: NSEvent.keyEvent(
             with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: 0,
             windowNumber: e.window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
             isARepeat: false, keyCode: 56)!)
     }
-    flags([])
-    check(near(lineEnd(e.canvas.drawing), mostlyUp), "releasing Shift unsnaps without moving the mouse")
-    flags(.shift)
-    check(near(lineEnd(e.canvas.drawing), CGPoint(x: 100, y: 300)), "pressing Shift snaps without moving the mouse")
-    mouse(.leftMouseUp, e.point(mostlyUp), .shift, in: e.window)
-    check(e.shapes.count == 1 && near(lineEnd(e.shapes.first), CGPoint(x: 100, y: 300)), "commits the snapped line, got \(e.shapes)")
-    e.document.setShapes([])
-    flags([])
-    check(e.canvas.drawing == nil, "Shift with no drag draws nothing")
+    for tool in [Tool.line, .arrow] {
+        clickPicker(e, tool)
+        mouse(.leftMouseDown, e.point(a), in: e.window)
+        mouse(.leftMouseDragged, e.point(CGPoint(x: 400, y: 120)), in: e.window)
+        mouse(.leftMouseDragged, e.point(b), in: e.window)
+        check(near(end(tool, e.canvas.drawing), b), "\(tool) previews from start to the pointer, got \(String(describing: e.canvas.drawing))")
+        mouse(.leftMouseUp, e.point(b), in: e.window)
+        check(e.shapes.count == 1 && near(end(tool, e.shapes.first), b), "\(tool) commits from start to the last point, got \(e.shapes)")
+        e.document.setShapes([])
+
+        section("Gesture: Shift snaps a \(tool) to horizontal or vertical, whichever is nearer")
+        let mostlyAcross = CGPoint(x: 300, y: 150), mostlyUp = CGPoint(x: 150, y: 300)
+        mouse(.leftMouseDown, e.point(a), in: e.window)
+        mouse(.leftMouseDragged, e.point(mostlyAcross), .shift, in: e.window)
+        check(near(end(tool, e.canvas.drawing), CGPoint(x: 300, y: 100)), "mostly across → horizontal, got \(String(describing: e.canvas.drawing))")
+        mouse(.leftMouseDragged, e.point(mostlyUp), .shift, in: e.window)
+        check(near(end(tool, e.canvas.drawing), CGPoint(x: 100, y: 300)), "mostly up → vertical, got \(String(describing: e.canvas.drawing))")
+        flags([])
+        check(near(end(tool, e.canvas.drawing), mostlyUp), "releasing Shift unsnaps without moving the mouse")
+        flags(.shift)
+        check(near(end(tool, e.canvas.drawing), CGPoint(x: 100, y: 300)), "pressing Shift snaps without moving the mouse")
+        mouse(.leftMouseUp, e.point(mostlyUp), .shift, in: e.window)
+        check(e.shapes.count == 1 && near(end(tool, e.shapes.first), CGPoint(x: 100, y: 300)), "commits the snapped \(tool), got \(e.shapes)")
+        e.document.setShapes([])
+        flags([])
+        check(e.canvas.drawing == nil, "Shift with no drag draws nothing")
+
+        mouse(.leftMouseDown, e.point(a), in: e.window)
+        flags(.shift)
+        check(e.canvas.drawing == nil, "Shift after mouse down but before dragging draws nothing")
+        mouse(.leftMouseUp, e.point(a), .shift, in: e.window)
+        flags([])
+        check(e.shapes.isEmpty, "\(tool) click with Shift draws nothing, got \(e.shapes)")
+    }
 
     clickPicker(e, .pen)
     e.drag([a, b, CGPoint(x: 400, y: 120)])
@@ -703,11 +715,12 @@ func testUndo() {
 
 func testDocument() {
     section("Document: open a Retina PNG")
-    let e = openEditor("retina.png", dpi: 144)
+    // Wider than the window's minimum at point size, so the window can fit it exactly.
+    let e = Editor(open(imageFile("retina.png", width: 1000, height: 750, dpi: 144))!)
     let url = e.document.fileURL!
     check(e.document.markup.scale == 2, "144 dpi → scale 2")
     check(e.document.fileType == "public.png", "file type PNG")
-    check(e.canvas.bounds.size == CGSize(width: 400, height: 300), "window fits the image at point size, not letterboxed")
+    check(e.canvas.bounds.size == CGSize(width: 500, height: 375), "window fits the image at point size, not letterboxed")
 
     section("Document: drawing never marks it edited, so close and quit don't prompt")
     clickPicker(e, .box)

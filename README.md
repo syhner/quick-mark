@@ -1,6 +1,6 @@
 # QuickMark
 
-Minimal native macOS app for marking up screenshots: boxes, filled boxes, lines and freehand.
+Minimal native macOS app for marking up screenshots: boxes, filled boxes, lines, arrows and freehand.
 
 <img src="docs/screenshot.png" alt="QuickMark with a box, a filled box and an underline drawn on a screenshot" width="640">
 
@@ -62,6 +62,7 @@ Open an image with Finder's Open With, by dragging it onto the Dock icon or the 
 | B | Box |
 | F | Filled box |
 | L | Line (hold Shift to keep it horizontal or vertical) |
+| A | Arrow (hold Shift to keep it horizontal or vertical) |
 | P | Pen |
 | Cmd+Z / Cmd+Shift+Z | Undo / redo |
 | Cmd+S | Overwrite the original (pasted images ask where to save) |

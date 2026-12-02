@@ -2,7 +2,7 @@ import AppKit
 import ImageIO
 
 enum Tool: Int, CaseIterable {
-    case box, fill, line, pen
+    case box, fill, line, arrow, pen
 
     /// Menu and tooltip title, key equivalent and SF Symbol.
     private var info: (title: String, key: String, symbol: String) {
@@ -10,6 +10,7 @@ enum Tool: Int, CaseIterable {
         case .box: ("Box", "b", "rectangle")
         case .fill: ("Filled Box", "f", "rectangle.fill")
         case .line: ("Line", "l", "line.diagonal")
+        case .arrow: ("Arrow", "a", "arrow.up.right")
         case .pen: ("Pen", "p", "scribble")
         }
     }
@@ -23,6 +24,7 @@ enum Shape: Equatable {
     case box(CGRect)
     case fill(CGRect)
     case line(CGPoint, CGPoint)
+    case arrow(CGPoint, CGPoint)
     case pen([CGPoint])
 }
 
@@ -55,6 +57,16 @@ struct Markup {
             case .line(let start, let end):
                 ctx.setStrokeColor(Self.red)
                 ctx.addLines(between: [start, end])
+                ctx.strokePath()
+            case .arrow(let start, let end):
+                // The head is two strokes swept 30° back from the shaft, joined at the tip.
+                let angle = atan2(start.y - end.y, start.x - end.x)
+                let wing = { (turn: CGFloat) in
+                    CGPoint(x: end.x + 15 * scale * cos(angle + turn), y: end.y + 15 * scale * sin(angle + turn))
+                }
+                ctx.setStrokeColor(Self.red)
+                ctx.addLines(between: [start, end])
+                ctx.addLines(between: [wing(-.pi / 6), end, wing(.pi / 6)])
                 ctx.strokePath()
             case .pen(let points):
                 ctx.setStrokeColor(Self.red)
