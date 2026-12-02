@@ -89,7 +89,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
 final class CanvasView: NSView, NSTextViewDelegate {
     private unowned let document: ImageDocument
-    var tool = Tool.box {
+    var tool = Tool.pen {
         didSet { window?.invalidateCursorRects(for: self) }
     }
     /// Nil when idle. Set on mouse down; the tool stays fixed until mouse up.

@@ -456,8 +456,8 @@ func chooseMenuItem(_ e: Editor, _ tool: Tool) {
 
 func testTool() {
     let e = openEditor()
-    section("Tool: starts as box")
-    check(consistent(e, .box), "box, picker and menu agree")
+    section("Tool: starts as pen")
+    check(consistent(e, .pen), "pen, picker and menu agree")
 
     section("Tool: every transition via key, picker and menu")
     let routes: [(String, (Editor, Tool) -> Void)] = [
