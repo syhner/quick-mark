@@ -28,6 +28,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
         window.setContentSize(contentSize)  // Adding the toolbar grew the content, which letterboxed the image.
+        // Marks are sized for the size the image opens at, and keep that size as the window resizes.
+        document.markup.markScale = 1 / canvas.imageToView.a
         window.center()
         window.delegate = self
         window.makeFirstResponder(canvas)
@@ -186,7 +188,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     /// Starts typing with the first line's middle at `point`, so the caret is centred on the click.
     private func beginTyping(at point: CGPoint) {
-        let font = Markup.textAttributes(scale: document.markup.scale)[.font] as! NSFont
+        let font = Markup.textAttributes(scale: document.markup.markScale)[.font] as! NSFont
         // TextKit 1 lays out as soon as it's asked, and with the line height Markup draws with.
         let view = NSTextView(usingTextLayoutManager: false)
         view.delegate = self
@@ -209,7 +211,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     /// Sizes the text view to its text, in the view-scaled font, and pins its top-left to the text's origin.
     private func layoutTyping() {
         guard let (origin, view, _) = typing else { return }
-        let attributes = Markup.textAttributes(scale: document.markup.scale * imageToView.a)
+        let attributes = Markup.textAttributes(scale: document.markup.markScale * imageToView.a)
         view.font = attributes[.font] as? NSFont
         view.textColor = attributes[.foregroundColor] as? NSColor
         view.insertionPointColor = view.textColor!

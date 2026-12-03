@@ -34,9 +34,19 @@ enum Shape: Equatable {
 /// An image plus the shapes drawn on it. Shapes are in image pixels, origin bottom-left.
 struct Markup {
     var image: CGImage
-    /// Pixels per point: 2 for Retina screenshots. Keeps strokes the same visual width.
+    /// Pixels per point: 2 for Retina screenshots.
     var scale: CGFloat
+    /// Pixels per point of line width, arrow head and text size. The editor sets it once, from the
+    /// size the image opens at on screen, so marks look the same thickness whatever the image's
+    /// size and the screen's. Below `scale` when a small image opens enlarged.
+    var markScale: CGFloat
     var shapes: [Shape] = []
+
+    init(image: CGImage, scale: CGFloat) {
+        self.image = image
+        self.scale = scale
+        markScale = scale
+    }
 
     var size: CGSize { CGSize(width: image.width, height: image.height) }
 
@@ -52,7 +62,7 @@ struct Markup {
     /// Single drawing routine, used both on screen and for export.
     func draw(in ctx: CGContext, extra: Shape? = nil) {
         ctx.draw(image, in: CGRect(origin: .zero, size: size))
-        ctx.setLineWidth(3 * scale)
+        ctx.setLineWidth(3 * markScale)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         for shape in shapes + [extra].compactMap({ $0 }) {
@@ -71,7 +81,7 @@ struct Markup {
                 // The head is two strokes swept 30° back from the shaft, joined at the tip.
                 let angle = atan2(start.y - end.y, start.x - end.x)
                 let wing = { (turn: CGFloat) in
-                    CGPoint(x: end.x + 15 * scale * cos(angle + turn), y: end.y + 15 * scale * sin(angle + turn))
+                    CGPoint(x: end.x + 15 * markScale * cos(angle + turn), y: end.y + 15 * markScale * sin(angle + turn))
                 }
                 ctx.setStrokeColor(Self.red)
                 ctx.addLines(between: [start, end])
@@ -79,7 +89,7 @@ struct Markup {
                 ctx.strokePath()
             case .text(let origin, let string):
                 // Lines are laid out as the editor's text view lays them out: baseline one ascender down.
-                let attributes = Self.textAttributes(scale: scale)
+                let attributes = Self.textAttributes(scale: markScale)
                 let font = attributes[.font] as! NSFont
                 let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
                 ctx.textMatrix = .identity
@@ -119,13 +129,19 @@ extension Markup {
     }
 
     /// Flattens the shapes into the image and encodes it as `type` (a UTI such as public.png).
+    /// An image that opened enlarged saves at that size once marked, so its marks keep the
+    /// thickness they had on screen.
     func data(type: String) -> Data? {
+        let enlarge = shapes.isEmpty ? 1 : max(1, scale / markScale)
+        let width = Int((size.width * enlarge).rounded()), height = Int((size.height * enlarge).rounded())
         let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
             ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let ctx = CGContext(data: nil, width: image.width, height: image.height,
+        guard let ctx = CGContext(data: nil, width: width, height: height,
                                   bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
+        ctx.scaleBy(x: CGFloat(width) / size.width, y: CGFloat(height) / size.height)
+        ctx.interpolationQuality = .high
         draw(in: ctx)
         guard let flattened = ctx.makeImage() else { return nil }
 

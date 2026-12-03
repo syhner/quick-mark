@@ -813,6 +813,7 @@ func testDocument() {
     check(e.document.markup.scale == 2, "144 dpi → scale 2")
     check(e.document.fileType == "public.png", "file type PNG")
     check(e.canvas.bounds.size == CGSize(width: 500, height: 375), "window fits the image at point size, not letterboxed")
+    check(e.document.markup.markScale == 2, "opening at point size keeps marks at the Retina scale")
 
     section("Document: drawing never marks it edited, so close and quit don't prompt")
     clickPicker(e, .box)
@@ -887,6 +888,35 @@ func testDocument() {
     closeAllDocuments()
 }
 
+// MARK: - Mark size
+
+func testMarkSize() {
+    section("Mark size: set from the size the image opens at, then fixed")
+    let tiny = Editor(open(imageFile("tiny.png", width: 100, height: 50))!)
+    // The window's 460×200 minimum shows it 4× enlarged, so marks are a quarter of a pixel per point.
+    check(tiny.document.markup.markScale == 0.25, "100×50 opens 4× enlarged, got \(tiny.document.markup.markScale)")
+    tiny.window.setContentSize(CGSize(width: 1000, height: 500))
+    tiny.window.layoutIfNeeded()
+    check(tiny.document.markup.markScale == 0.25, "resizing leaves it alone")
+    closeAllDocuments()
+
+    section("Mark size: lines are 3pt at the mark scale")
+    var big = Markup(data: imageData(width: 2000, height: 1000))!
+    big.markScale = 3
+    big.shapes = [.line(CGPoint(x: 0, y: 500), CGPoint(x: 2000, y: 500))]
+    let line = big.data(type: "public.png")!
+    check(isRed(pixel(line, 1000, 496)) && isWhite(pixel(line, 1000, 493)), "9px wide")
+
+    section("Mark size: an image that opened enlarged saves enlarged, only once marked")
+    var small = Markup(data: imageData(width: 100, height: 50))!
+    small.markScale = 0.25
+    check(Markup(data: small.data(type: "public.png")!)?.size == CGSize(width: 100, height: 50), "unmarked: original size")
+    small.shapes = [.line(CGPoint(x: 0, y: 25), CGPoint(x: 100, y: 25))]
+    let marked = small.data(type: "public.png")!
+    check(Markup(data: marked)?.size == CGSize(width: 400, height: 200), "marked: 4× enlarged")
+    check(isRed(pixel(marked, 200, 99)) && isWhite(pixel(marked, 200, 97)), "line is 3px wide")
+}
+
 // MARK: - Encoding
 
 func testEncoding() {
@@ -938,6 +968,7 @@ step(testGesture)
 step(testTyping)
 testUndo()
 step(testDocument)
+step(testMarkSize)
 step(testEncoding)
 DispatchQueue.main.async(execute: runSteps)
 app.run()
