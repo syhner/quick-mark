@@ -11,7 +11,8 @@ Requires macOS 15+.
 ### Homebrew
 
 ```sh
-brew install --cask syhner/tap/quickmark
+brew tap syhner/quick-mark https://github.com/syhner/quick-mark
+brew install --cask quickmark
 ```
 
 The cask clears macOS's quarantine flag on install, so the first launch isn't blocked even though QuickMark isn't notarized.
@@ -82,7 +83,7 @@ Drives the app through real key, mouse, Dock-click and clipboard events. Windows
 
 ## Release
 
-`scripts/release.sh` builds `.build/QuickMark.zip`, the universal app attached to each GitHub release, and prints its SHA-256. After publishing the release, set `version` and `sha256` in [the cask](https://github.com/syhner/homebrew-tap/blob/main/Casks/quickmark.rb).
+`scripts/release.sh` builds `.build/QuickMark.zip`, the universal app attached to each GitHub release, and prints its SHA-256. After publishing the release, set `version` and `sha256` in [the cask](Casks/quickmark.rb).
 
 ## License
 
